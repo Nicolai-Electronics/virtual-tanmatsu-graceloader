@@ -10,9 +10,12 @@
 // peripherals in this emulator, PPA needs a real (CPU-side) implementation,
 // not just a graceful-failure stub.
 //
-// Scope: only what se_ppa.c actually builds. Every job it submits uses
-// RGB565 buffers, rotation_angle 0, no mirror/rgb_swap/byte_swap, and (for
-// blend) a foreground-only colour key. Anything outside that falls back to
+// Scope: what the apps actually build. synthengine3D's se_ppa.c submits only
+// RGB565 jobs; tanmatsu-hh2027 blits a whole 24-bit framebuffer through SRM
+// (its main/hh2027/ppa_layer.c), so SRM takes RGB565, RGB888 and ARGB8888 --
+// always the same mode in and out, which is what a copy is: the bytes move as
+// they are whatever the mode's channel order means. Anything outside that --
+// a mode change, a rotation, a mirror, a swap -- falls back to
 // ESP_ERR_INVALID_ARG rather than silently doing the wrong thing.
 //
 // Hardware PPA ops are asynchronous: a client submits a job, then later an
@@ -24,6 +27,8 @@
 // mode, which is what that callback-driven completion path is for.
 
 #include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
 
 #include "cpu.h"
 #include "driver/ppa.h"
@@ -134,6 +139,22 @@ void trap_ppa_do_fill(cpu_t *cpu) {
     ret_u32(cpu, ESP_OK);
 }
 
+// Bytes per pixel for the SRM modes this emulator implements. 0: a mode it
+// does not (the YUV ones, GRAY8, ...), which the caller reports as
+// unsupported rather than copying at a made-up size.
+static int srm_bpp(ppa_srm_color_mode_t cm) {
+    switch (cm) {
+        case PPA_SRM_COLOR_MODE_RGB565:
+            return 2;
+        case PPA_SRM_COLOR_MODE_RGB888:
+            return 3;
+        case PPA_SRM_COLOR_MODE_ARGB8888:
+            return 4;
+        default:
+            return 0;
+    }
+}
+
 void trap_ppa_do_scale_rotate_mirror(cpu_t *cpu) {
     ppa_client_emu_t         *client = (ppa_client_emu_t *)arg_ptr(cpu, 0);
     ppa_srm_oper_config_t const *cfg = (ppa_srm_oper_config_t const *)arg_ptr(cpu, 1);
@@ -141,16 +162,17 @@ void trap_ppa_do_scale_rotate_mirror(cpu_t *cpu) {
         ret_u32(cpu, ESP_ERR_INVALID_ARG);
         return;
     }
-    if (cfg->in.srm_cm != PPA_SRM_COLOR_MODE_RGB565 || cfg->out.srm_cm != PPA_SRM_COLOR_MODE_RGB565 ||
-        cfg->rotation_angle != PPA_SRM_ROTATION_ANGLE_0 || cfg->mirror_x || cfg->mirror_y || cfg->rgb_swap ||
-        cfg->byte_swap || cfg->in.buffer == NULL || cfg->out.buffer == NULL) {
+    int const bpp = srm_bpp(cfg->in.srm_cm);
+    if (bpp == 0 || cfg->in.srm_cm != cfg->out.srm_cm || cfg->rotation_angle != PPA_SRM_ROTATION_ANGLE_0 ||
+        cfg->mirror_x || cfg->mirror_y || cfg->rgb_swap || cfg->byte_swap || cfg->in.buffer == NULL ||
+        cfg->out.buffer == NULL) {
         ESP_LOGW(TAG, "srm: unsupported config (cm/rotation/mirror/swap)");
         ret_u32(cpu, ESP_ERR_INVALID_ARG);
         return;
     }
 
-    uint16_t const *src = (uint16_t const *)cfg->in.buffer;
-    uint16_t       *dst = (uint16_t *)cfg->out.buffer;
+    uint8_t const *src = (uint8_t const *)cfg->in.buffer;
+    uint8_t       *dst = (uint8_t *)cfg->out.buffer;
 
     int scale_x = (int)(cfg->scale_x + 0.5f);
     int scale_y = (int)(cfg->scale_y + 0.5f);
@@ -161,15 +183,58 @@ void trap_ppa_do_scale_rotate_mirror(cpu_t *cpu) {
         scale_y = 1;
     }
 
+    // The block has to land inside the caller's buffer, as the driver checks
+    // on real hardware. The last byte a copy touches is the last row it
+    // writes -- rows, counted with the destination's stride -- plus the last
+    // pixel of that row, so a whole-picture copy needs exactly
+    // pic_w * pic_h * bpp: the same bound ppa_srm.c computes as out_pic_len.
+    size_t const rows      = (size_t)cfg->in.block_h * (size_t)scale_y;
+    size_t const cols      = (size_t)cfg->in.block_w * (size_t)scale_x;
+    size_t const dst_bytes = rows && cols
+                                 ? (((size_t)cfg->out.block_offset_y + rows - 1) * cfg->out.pic_w +
+                                    (size_t)cfg->out.block_offset_x + cols) * (size_t)bpp
+                                 : 0;
+    if (cfg->out.buffer_size != 0 && dst_bytes > cfg->out.buffer_size) {
+        ESP_LOGW(TAG, "srm: %zu bytes into a %u byte buffer", dst_bytes, (unsigned)cfg->out.buffer_size);
+        ret_u32(cpu, ESP_ERR_INVALID_ARG);
+        return;
+    }
+
+    // A whole block, 1:1 -- which is what a framebuffer blit is, and what a
+    // single memcpy is for. Everything else keeps the per-pixel loop, so
+    // scaling and block offsets still mean what the driver says they mean.
+    // The output struct carries no block size: on the driver, the output block
+    // is the input block after scaling, so 1:1 scaling plus the same picture
+    // geometry is what "the same rectangle again" means.
+    bool const identity = scale_x == 1 && scale_y == 1 && cfg->in.pic_w == cfg->out.pic_w &&
+                          cfg->in.pic_h == cfg->out.pic_h && cfg->in.block_offset_x == cfg->out.block_offset_x &&
+                          cfg->in.block_offset_y == cfg->out.block_offset_y;
+    if (identity) {
+        memcpy(dst + ((size_t)cfg->out.block_offset_y * cfg->out.pic_w + cfg->out.block_offset_x) * (size_t)bpp,
+               src + ((size_t)cfg->in.block_offset_y * cfg->in.pic_w + cfg->in.block_offset_x) * (size_t)bpp,
+               (size_t)cfg->in.block_w * cfg->in.block_h * (size_t)bpp);
+        ppa_fire_done(cpu, client, cfg->user_data);
+        ret_u32(cpu, ESP_OK);
+        return;
+    }
+
     for (uint32_t row = 0; row < cfg->in.block_h; row++) {
-        uint16_t const *srow = src + (cfg->in.block_offset_y + row) * cfg->in.pic_w + cfg->in.block_offset_x;
+        uint8_t const *srow =
+            src + (((size_t)cfg->in.block_offset_y + row) * cfg->in.pic_w + cfg->in.block_offset_x) * (size_t)bpp;
         for (int ry = 0; ry < scale_y; ry++) {
-            uint16_t *drow = dst + (cfg->out.block_offset_y + row * (uint32_t)scale_y + (uint32_t)ry) * cfg->out.pic_w +
-                             cfg->out.block_offset_x;
+            uint8_t *drow = dst +
+                            (((size_t)cfg->out.block_offset_y + row * (uint32_t)scale_y + (uint32_t)ry) *
+                                 cfg->out.pic_w +
+                             cfg->out.block_offset_x) *
+                                (size_t)bpp;
+            if (scale_x == 1) {
+                memcpy(drow, srow, (size_t)cfg->in.block_w * (size_t)bpp);
+                continue;
+            }
             for (uint32_t col = 0; col < cfg->in.block_w; col++) {
-                uint16_t v = srow[col];
                 for (int rx = 0; rx < scale_x; rx++) {
-                    drow[col * (uint32_t)scale_x + (uint32_t)rx] = v;
+                    memcpy(drow + ((size_t)col * (uint32_t)scale_x + (uint32_t)rx) * (size_t)bpp,
+                           srow + (size_t)col * (size_t)bpp, (size_t)bpp);
                 }
             }
         }

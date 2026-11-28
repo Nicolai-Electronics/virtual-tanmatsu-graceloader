@@ -141,7 +141,7 @@ text-input events, so a layout other than US still types the right characters.
 | MIPI-DSI panel, 480x800 portrait | SDL2 texture at the panel's own size and colour format, rotated to a landscape window |
 | I2S + ES8156 codec | SDL2 queued audio device, paced by a stream clock (see `src/bsp/bsp_audio.c`) |
 | pax-gfx, pax-codecs, PNG decode | the same components, compiled from source |
-| PPA hardware 2D blitter | CPU-side implementation of the jobs `se_ppa.c` actually submits |
+| PPA hardware 2D blitter | CPU-side implementation of the jobs `se_ppa.c` actually submits, and of the whole-frame 24-bit SRM blit an app like `tanmatsu-hh2027` uses to repaint its framebuffer from a back buffer |
 | `/int` and `/sd` FAT volumes | host directories |
 | NVS | a flat file |
 | FreeRTOS tasks | POSIX threads, each with its own `cpu_t` and guest stack, sharing one address space |

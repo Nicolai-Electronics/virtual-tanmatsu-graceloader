@@ -246,3 +246,43 @@ void trap_pax_draw_text_adv(cpu_t *cpu) {
         *out = dims;
     }
 }
+
+// The shapes pax-gfx keeps in its own shape files (rects, circles, thick
+// lines) plus the colour blend they are built out of. Plain passthroughs like
+// the ones above: integer arguments in a0-a7, floats in fa0-fa7.
+void trap_pax_col_lerp(cpu_t *cpu) {
+    ret_u32(cpu,
+            (uint32_t)pax_col_lerp((uint8_t)arg_u32(cpu, 0), (pax_col_t)arg_u32(cpu, 1), (pax_col_t)arg_u32(cpu, 2))
+    );
+}
+void trap_pax_draw_round_rect(cpu_t *cpu) {
+    pax_draw_round_rect(
+        (pax_buf_t *)arg_ptr(cpu, 0), (pax_col_t)arg_u32(cpu, 1), arg_f32(cpu, 0), arg_f32(cpu, 1), arg_f32(cpu, 2),
+        arg_f32(cpu, 3), arg_f32(cpu, 4)
+    );
+}
+void trap_pax_outline_round_rect(cpu_t *cpu) {
+    pax_outline_round_rect(
+        (pax_buf_t *)arg_ptr(cpu, 0), (pax_col_t)arg_u32(cpu, 1), arg_f32(cpu, 0), arg_f32(cpu, 1), arg_f32(cpu, 2),
+        arg_f32(cpu, 3), arg_f32(cpu, 4)
+    );
+}
+void trap_pax_outline_circle(cpu_t *cpu) {
+    pax_outline_circle(
+        (pax_buf_t *)arg_ptr(cpu, 0), (pax_col_t)arg_u32(cpu, 1), arg_f32(cpu, 0), arg_f32(cpu, 1), arg_f32(cpu, 2)
+    );
+}
+void trap_pax_draw_thick_line(cpu_t *cpu) {
+    pax_draw_thick_line(
+        (pax_buf_t *)arg_ptr(cpu, 0), (pax_col_t)arg_u32(cpu, 1), arg_f32(cpu, 0), arg_f32(cpu, 1), arg_f32(cpu, 2),
+        arg_f32(cpu, 3), arg_f32(cpu, 4)
+    );
+}
+
+// pax-gfx's "wait for the renderer". The host build here is the synchronous
+// renderer (see components/pax-gfx's pax_renderer.c), so this has nothing to
+// wait for; the guest still imports it, and apps like tanmatsu-hh2027 call it
+// between the PPA copy that starts a frame and the shapes inked after it.
+void trap_pax_join(cpu_t *cpu) {
+    pax_join();
+}
