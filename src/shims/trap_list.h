@@ -234,6 +234,7 @@
     X(pax_buf_reversed) \
     X(pax_buf_set_orientation) \
     X(pax_buf_type_info) \
+    X(pax_col_lerp) \
     X(pax_decode_png_fd) \
     X(pax_draw_circle) \
     X(pax_draw_image) \
@@ -241,13 +242,18 @@
     X(pax_draw_image_sized) \
     X(pax_draw_line) \
     X(pax_draw_rect) \
+    X(pax_draw_round_rect) \
     X(pax_draw_shape) \
     X(pax_draw_shape_triang) \
     X(pax_draw_text_adv) \
+    X(pax_draw_thick_line) \
     X(pax_draw_tri) \
     X(pax_get_pixel) \
     X(pax_insert_png_fd) \
+    X(pax_join) \
+    X(pax_outline_circle) \
     X(pax_outline_rect) \
+    X(pax_outline_round_rect) \
     X(pax_simple_circle) \
     X(pax_simple_line) \
     X(pax_simple_rect) \
