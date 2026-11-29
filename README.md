@@ -31,7 +31,7 @@ symbols become trampolines in a reserved range above the guest heap.
 
 **Host APIs are traps.** `app.so` has an undefined symbol for everything it
 calls outside itself: ESP-IDF, the Tanmatsu BSP, pax-gfx, libc.
-`src/shims/trap_list.h` lists all of them (332 entries) and
+`src/shims/trap_list.h` lists all of them (344 entries) and
 `src/shims/trap_table.c` maps each to a C function in `src/shims/` and
 `src/bsp/`. That is the whole boundary between the app and this machine, and
 almost all of this emulator's behaviour lives there.
@@ -145,7 +145,8 @@ text-input events, so a layout other than US still types the right characters.
 | `/int` and `/sd` FAT volumes | host directories |
 | NVS | a flat file |
 | FreeRTOS tasks | POSIX threads, each with its own `cpu_t` and guest stack, sharing one address space |
-| `esp_timer` | `CLOCK_MONOTONIC`; one tick is one millisecond |
+| `esp_timer` | `CLOCK_MONOTONIC`, microseconds |
+| FreeRTOS kernel tick | 10 ms, i.e. `configTICK_RATE_HZ 100` as in the badge's `sdkconfig`; every `pdMS_TO_TICKS()` timeout, `vTaskDelay()` and queue/semaphore wait is measured in those ticks (see `include/freertos/FreeRTOS.h`) |
 
 Deliberately absent, because apps already have to cope with them being missing:
 the I2C bus (every `i2c_master_*` call returns `ESP_ERR_NOT_SUPPORTED`), the

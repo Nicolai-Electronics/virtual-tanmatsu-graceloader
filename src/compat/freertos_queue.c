@@ -6,9 +6,13 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "esp_timer.h"
 #include "guest_mem.h"
 
-// One "tick" is treated as roughly one millisecond, matching pdMS_TO_TICKS.
+// How often a blocked wait wakes up to pump the idle hook. Independent of the
+// kernel tick (freertos/FreeRTOS.h's configTICK_RATE_HZ), which is what
+// callers count: a tick is 10 ms, and it is spent in steps this small so SDL
+// keeps being serviced while a guest task blocks.
 #define IDLE_STEP_US 2000
 
 struct queue_definition {
@@ -48,6 +52,14 @@ static void idle_step(void) {
 // "sleep a bit, but keep pumping SDL if we're the main thread" behavior.
 void freertos_compat_poll_idle(void) {
     idle_step();
+}
+
+// A guest-visible delay: real wall-clock time, measured in kernel ticks.
+void freertos_compat_wait_ticks(TickType_t ticks) {
+    int64_t const until = esp_timer_get_time() + (int64_t)ticks * FREERTOS_TICK_PERIOD_US;
+    while (esp_timer_get_time() < until) {
+        idle_step();
+    }
 }
 
 QueueHandle_t xQueueCreate(UBaseType_t queue_length, UBaseType_t item_size) {
@@ -101,7 +113,6 @@ BaseType_t xQueueSend(QueueHandle_t queue, const void* item, TickType_t ticks_to
         return pdFALSE;
     }
 
-    TickType_t waited = 0;
     for (;;) {
         pthread_mutex_lock(&queue->mutex);
         if (queue->count < queue->capacity) {
@@ -116,10 +127,10 @@ BaseType_t xQueueSend(QueueHandle_t queue, const void* item, TickType_t ticks_to
         if (ticks_to_wait == 0) {
             return pdFALSE;
         }
-        idle_step();
+        freertos_compat_wait_ticks(1);
         if (ticks_to_wait != portMAX_DELAY) {
-            waited++;
-            if (waited >= ticks_to_wait) {
+            ticks_to_wait--;
+            if (ticks_to_wait == 0) {
                 return pdFALSE;
             }
         }
@@ -131,7 +142,6 @@ BaseType_t xQueueReceive(QueueHandle_t queue, void* out_item, TickType_t ticks_t
         return pdFALSE;
     }
 
-    TickType_t waited = 0;
     for (;;) {
         pthread_mutex_lock(&queue->mutex);
         if (queue->count > 0) {
@@ -146,10 +156,10 @@ BaseType_t xQueueReceive(QueueHandle_t queue, void* out_item, TickType_t ticks_t
         if (ticks_to_wait == 0) {
             return pdFALSE;
         }
-        idle_step();
+        freertos_compat_wait_ticks(1);
         if (ticks_to_wait != portMAX_DELAY) {
-            waited++;
-            if (waited >= ticks_to_wait) {
+            ticks_to_wait--;
+            if (ticks_to_wait == 0) {
                 return pdFALSE;
             }
         }

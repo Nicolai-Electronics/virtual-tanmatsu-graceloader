@@ -87,3 +87,42 @@ void trap_mipi_dsi_hal_host_gen_read_timed_out(cpu_t *cpu) {
     (void)cpu;
     ret_u32(cpu, 0);
 }
+
+// Cache and address-classification queries. On the P4 these answer questions
+// about the physical memory map: which cache (if any) covers an address, how
+// wide its lines are, whether a pointer is in PSRAM or in the instruction
+// address space. Guest memory here is one ordinary host mmap with one
+// permission for the whole region (see src/loader/guest_mem.h), so there is
+// nothing to answer and the honest answer is "no": no cache covers anything,
+// no line size (cache_hal_get_cache_line_size()'s own header documents 0 as
+// "no such cache"), no external RAM, no executable range. Apps use these to
+// decide whether to esp_cache_msync() a buffer or bounce it through one the
+// SDMMC driver can use; answering "no cache" is the same answer an address
+// outside every cacheable range gets on the device.
+void trap_cache_hal_vaddr_to_cache_level_id(cpu_t *cpu) {
+    uint32_t *out_level = (uint32_t *)arg_ptr(cpu, 2);
+    uint32_t *out_id    = (uint32_t *)arg_ptr(cpu, 3);
+    if (out_level != NULL) {
+        *out_level = 0;
+    }
+    if (out_id != NULL) {
+        *out_id = 0;
+    }
+    ret_u32(cpu, 0);  // false: this address belongs to no cache
+}
+void trap_cache_hal_is_cache_enabled(cpu_t *cpu) {
+    (void)cpu;  // args are cache level and cache type, both of which are absent here
+    ret_u32(cpu, 0);
+}
+void trap_cache_hal_get_cache_line_size(cpu_t *cpu) {
+    (void)cpu;
+    ret_u32(cpu, 0);
+}
+void trap_esp_ptr_external_ram(cpu_t *cpu) {
+    (void)cpu;  // arg 0 is the pointer; none of this process's memory is a PSRAM chip
+    ret_u32(cpu, 0);
+}
+void trap_esp_ptr_executable(cpu_t *cpu) {
+    (void)cpu;
+    ret_u32(cpu, 0);
+}

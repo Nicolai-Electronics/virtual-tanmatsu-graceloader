@@ -113,6 +113,12 @@ void trap_heap_caps_get_info(cpu_t *cpu) {
 void trap_esp_clk_cpu_freq(cpu_t *cpu) {
     ret_u32(cpu, 400 * 1000 * 1000);  // ESP32-P4's default CPU clock
 }
+void trap_esp_clk_xtal_freq(cpu_t *cpu) {
+    // The P4 runs off a 40 MHz crystal (SOC_XTAL_FREQ_MHZ in esp32p4's
+    // esp_chip_info.h). esp_clk_cpu_freq() above is that xtal multiplied by
+    // the APLL's factor; this is the raw reference the clock tree starts from.
+    ret_u32(cpu, 40 * 1000 * 1000);
+}
 void trap_esp_random(cpu_t *cpu) {
     // esp_random() reads the hardware RNG on-device. Off-device the host C
     // library's PRNG is the closest equivalent; nothing here needs
