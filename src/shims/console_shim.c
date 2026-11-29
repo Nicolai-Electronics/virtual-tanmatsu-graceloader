@@ -26,6 +26,7 @@
 
 #include "cpu.h"
 #include "esp_err.h"
+#include "freertos/FreeRTOS.h"
 #include "trap.h"
 
 // portMAX_DELAY arrives as a huge tick count; waiting that long for a command
@@ -43,14 +44,17 @@ void trap_usb_serial_jtag_driver_install(cpu_t *cpu) {
 void trap_usb_serial_jtag_read_bytes(cpu_t *cpu) {
     uint8_t  *out        = (uint8_t *)arg_ptr(cpu, 0);
     size_t const want    = (size_t)arg_u32(cpu, 1);
-    int32_t const ticks  = arg_i32(cpu, 2);  // FreeRTOS ticks: 1 ms each here
+    int32_t const ticks  = arg_i32(cpu, 2);  // kernel ticks, see freertos/FreeRTOS.h
 
     if (out == NULL || want == 0) {
         ret_u32(cpu, 0);
         return;
     }
 
-    int const wait_ms = (ticks < 0 || ticks > MAX_WAIT_MS) ? MAX_WAIT_MS : (int)ticks;
+    int wait_ms = (ticks < 0) ? MAX_WAIT_MS : (int)((int64_t)ticks * FREERTOS_TICK_PERIOD_US / 1000);
+    if (wait_ms > MAX_WAIT_MS) {
+        wait_ms = MAX_WAIT_MS;
+    }
 
     if (s_eof) {
         struct timespec ts = {

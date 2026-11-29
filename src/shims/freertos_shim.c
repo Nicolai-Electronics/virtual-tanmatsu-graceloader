@@ -93,15 +93,15 @@ void trap_vQueueDelete(cpu_t *cpu) {
 // ==== Tick count / delay =====================================================
 
 void trap_xTaskGetTickCount(cpu_t *cpu) {
-    ret_u32(cpu, (uint32_t)(esp_timer_get_time() / 1000));
+    // Kernel ticks, not milliseconds: the guest converted its own ms into
+    // ticks with configTICK_RATE_HZ, so this has to run at the same rate or
+    // every tick delta it measures is 10x what it meant.
+    ret_u32(cpu, (uint32_t)(esp_timer_get_time() / FREERTOS_TICK_PERIOD_US));
 }
 
 void trap_vTaskDelay(cpu_t *cpu) {
-    // One tick == ~1ms in this compat layer (pdMS_TO_TICKS is the identity).
     TickType_t ticks = arg_u32(cpu, 0);
-    for (TickType_t i = 0; i < ticks; i++) {
-        freertos_compat_poll_idle();
-    }
+    freertos_compat_wait_ticks(ticks);
 }
 
 void trap_xTaskDelayUntil(cpu_t *cpu) {
@@ -113,14 +113,14 @@ void trap_xTaskDelayUntil(cpu_t *cpu) {
     // is measured from now.
     TickType_t *prev = (TickType_t *)arg_ptr(cpu, 0);
     TickType_t  inc  = arg_u32(cpu, 1);
-    TickType_t  now  = (TickType_t)(esp_timer_get_time() / 1000);
+    TickType_t  now  = (TickType_t)(esp_timer_get_time() / FREERTOS_TICK_PERIOD_US);
     TickType_t  next = (prev != NULL && *prev != 0) ? *prev + inc : now + inc;
     if (prev != NULL) {
         *prev = next;
     }
     // Signed difference so the comparison survives the tick counter wrapping.
-    while ((int32_t)((TickType_t)(esp_timer_get_time() / 1000) - next) < 0) {
-        freertos_compat_poll_idle();
+    while ((int32_t)((TickType_t)(esp_timer_get_time() / FREERTOS_TICK_PERIOD_US) - next) < 0) {
+        freertos_compat_wait_ticks(1);
     }
     ret_u32(cpu, pdTRUE);
 }
@@ -306,10 +306,14 @@ void trap_ulTaskGenericNotifyTake(cpu_t *cpu) {
             ret_u32(cpu, 0);
             return;
         }
-        usleep(2000);
         if (ticks != portMAX_DELAY) {
             ticks--;
+            if (ticks == 0) {
+                ret_u32(cpu, 0);
+                return;
+            }
         }
+        freertos_compat_wait_ticks(1);
     }
 }
 

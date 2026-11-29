@@ -6,8 +6,6 @@
 
 #include "guest_mem.h"
 
-#define IDLE_STEP_US 2000
-
 struct semaphore_definition {
     pthread_mutex_t mutex;
     int             count;
@@ -55,7 +53,6 @@ BaseType_t xSemaphoreTake(SemaphoreHandle_t semaphore, TickType_t ticks_to_wait)
         return pdFALSE;
     }
 
-    TickType_t waited = 0;
     for (;;) {
         pthread_mutex_lock(&semaphore->mutex);
         if (semaphore->count > 0) {
@@ -68,10 +65,13 @@ BaseType_t xSemaphoreTake(SemaphoreHandle_t semaphore, TickType_t ticks_to_wait)
         if (ticks_to_wait == 0) {
             return pdFALSE;
         }
-        usleep(IDLE_STEP_US);
+        // Same clock as the queue waits: one kernel tick of real time, with
+        // the idle hook pumped (freertos_queue.c) so a blocking take on the
+        // main thread does not stall SDL.
+        freertos_compat_wait_ticks(1);
         if (ticks_to_wait != portMAX_DELAY) {
-            waited++;
-            if (waited >= ticks_to_wait) {
+            ticks_to_wait--;
+            if (ticks_to_wait == 0) {
                 return pdFALSE;
             }
         }

@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include "cpu.h"
+#include "esp_timer.h"
 #include "fsroot.h"
 #include "freertos/FreeRTOS.h"
 #include "guest_mem.h"
@@ -296,13 +297,11 @@ void trap_rand(cpu_t *cpu) {
 void trap_usleep(cpu_t *cpu) {
     // Like trap_vTaskDelay() in freertos_shim.c: never really block the host
     // thread (that would stall this task's cpu_t and, if it's the main
-    // thread, the SDL pump too) -- poll the idle hook once per ~1ms instead.
-    uint32_t usec = arg_u32(cpu, 0);
-    uint32_t ms   = usec / 1000;
-    if (ms == 0) {
-        ms = 1;
-    }
-    for (uint32_t i = 0; i < ms; i++) {
+    // thread, the SDL pump too) -- step in small idle-hook slices until that
+    // much real time has actually gone by.
+    uint32_t const    usec  = arg_u32(cpu, 0);
+    int64_t const     until = esp_timer_get_time() + (int64_t)usec;
+    while (esp_timer_get_time() < until) {
         freertos_compat_poll_idle();
     }
     ret_u32(cpu, 0);
