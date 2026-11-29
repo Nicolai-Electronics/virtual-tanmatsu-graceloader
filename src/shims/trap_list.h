@@ -68,6 +68,9 @@
     X(bsp_storage_mount) \
     X(bsp_storage_mount_advanced) \
     X(bsp_storage_unmount) \
+    X(cache_hal_get_cache_line_size) \
+    X(cache_hal_is_cache_enabled) \
+    X(cache_hal_vaddr_to_cache_level_id) \
     X(calloc) \
     X(ceil) \
     X(ceilf) \
@@ -83,6 +86,7 @@
     X(__errno) \
     X(esp_cache_msync) \
     X(esp_clk_cpu_freq) \
+    X(esp_clk_xtal_freq) \
     X(_esp_error_check_failed) \
     X(esp_err_to_name) \
     X(esp_h264_enc_close) \
@@ -107,6 +111,8 @@
     X(esp_pm_lock_create) \
     X(esp_pm_lock_delete) \
     X(esp_pm_lock_release) \
+    X(esp_ptr_executable) \
+    X(esp_ptr_external_ram) \
     X(esp_random) \
     X(esp_timer_get_time) \
     X(esp_vfs_fat_sdcard_format) \
